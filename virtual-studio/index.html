@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>피클 버추얼 스튜디오 — 방송용 아바타</title>
+<style>
+  :root{
+    --accent:#8FE3C0;
+    --accent-2:#5FD0A6;
+    --text:#EFF4F1;
+    --muted:#93A29D;
+    --line:rgba(255,255,255,.09);
+    --panel:rgba(17,20,27,.86);
+    --bg:#00FF00;
+    --av-size:62;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;overflow:hidden;background:transparent;color:var(--text);
+    font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    user-select:none;
+  }
+  body.dragging{cursor:grabbing}
+
+  /* ───────── 무대 ───────── */
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--bg)}
+  body.is-transparent #stage{background:transparent}
+  #checker{
+    position:absolute;inset:0;display:none;
+    background-image:linear-gradient(45deg,#2b2f38 25%,transparent 25%,transparent 75%,#2b2f38 75%),
+                     linear-gradient(45deg,#2b2f38 25%,#22252d 25%,#22252d 75%,#2b2f38 75%);
+    background-size:34px 34px;background-position:0 0,17px 17px;
+  }
+  body.is-transparent:not(.broadcast) #checker{display:block}
+
+  #avatarWrap{position:absolute;bottom:1.4vh;transition:none}
+  #avatarWrap.pos-right{right:3vh}
+  #avatarWrap.pos-left{left:3vh}
+  #avatarWrap.pos-center{left:50%;transform:translateX(-50%)}
+  #mirror{width:100%;height:100%;transform-origin:50% 100%}
+  body.mirrored #mirror{transform:scaleX(-1)}
+  #sway{width:100%;height:100%;transform-origin:50% 100%;animation:sway 7.5s ease-in-out infinite}
+  #breathe{width:100%;height:100%;transform-origin:50% 100%;animation:breathe var(--bdur,4.2s) ease-in-out infinite}
+  #bounce{position:relative;width:100%;height:100%;transform-origin:50% 100%;will-change:transform}
+
+  @keyframes breathe{
+    0%,100%{transform:translateY(0) scale(1)}
+    50%{transform:translateY(calc(var(--bamp,8px) * -1)) scale(calc(1 + var(--bscale,.012)))}
+  }
+  @keyframes sway{
+    0%,100%{transform:rotate(-.7deg)}
+    50%{transform:rotate(.7deg)}
+  }
+
+  .layer{
+    position:absolute;inset:0;width:100%;height:100%;
+    object-fit:contain;object-position:50% 100%;
+    opacity:0;transition:opacity .07s linear;pointer-events:none;
+  }
+  .layer.on{opacity:1}
+  #layerBase{z-index:1;opacity:1}
+  #layerTalk{z-index:2}
+  #layerBlink{z-index:3}
+
+  /* ───────── 립싱크 입 ───────── */
+  #mouth{
+    position:absolute;z-index:4;width:16%;aspect-ratio:200/140;
+    transform:translate(-50%,-50%);
+    cursor:grab;touch-action:none;
+  }
+  body.mode-exp #mouth{display:none}
+  #mouthSvg{width:100%;height:100%;display:block;overflow:visible;transform-origin:50% 50%;will-change:transform}
+  #mouth::before{
+    content:"";position:absolute;inset:-6px;border:1px dashed rgba(143,227,192,0);
+    border-radius:10px;transition:border-color .18s;pointer-events:none;
+  }
+  body:not(.broadcast) #mouth:hover::before,
+  body.dragging #mouth::before{border-color:rgba(143,227,192,.55)}
+  body.broadcast #mouth::before{display:none}
+
+  /* ───────── 설정 패널 ───────── */
+  #panel{
+    position:fixed;left:16px;top:16px;bottom:16px;width:356px;z-index:30;
+    display:flex;flex-direction:column;
+    background:var(--panel);
+    -webkit-backdrop-filter:blur(20px) saturate(1.25);backdrop-filter:blur(20px) saturate(1.25);
+    border:1px solid var(--line);border-radius:22px;
+    box-shadow:0 30px 70px -20px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.07);
+    transition:transform .38s cubic-bezier(.2,.85,.25,1),opacity .28s ease;
+  }
+  body.broadcast #panel{transform:translateX(calc(-100% - 30px));opacity:0;pointer-events:none}
+  .p-head{display:flex;align-items:center;gap:11px;padding:16px 16px 12px}
+  .logo{
+    width:42px;height:42px;border-radius:13px;flex:0 0 auto;
+    display:grid;place-items:center;font-size:21px;
+    background:linear-gradient(150deg,rgba(143,227,192,.28),rgba(95,208,166,.08));
+    border:1px solid rgba(143,227,192,.3);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .p-head h1{font-size:14.5px;margin:0;font-weight:700;letter-spacing:-.2px}
+  .p-head p{margin:3px 0 0;font-size:11px;color:var(--muted);letter-spacing:.1px}
+  .p-head .grow{flex:1}
+  .icon-btn{
+    width:30px;height:30px;border-radius:9px;border:1px solid var(--line);
+    background:rgba(255,255,255,.05);color:#CFE7DE;font-size:13px;cursor:pointer;
+    display:grid;place-items:center;transition:.15s;
+  }
+  .icon-btn:hover{background:rgba(143,227,192,.16);border-color:rgba(143,227,192,.4)}
+
+  .tabs{display:flex;gap:4px;margin:0 12px 10px;padding:4px;background:rgba(255,255,255,.05);border-radius:12px}
+  .tab{
+    flex:1;border:0;background:transparent;color:var(--muted);cursor:pointer;
+    font-size:12.5px;font-weight:600;padding:8px 4px;border-radius:9px;transition:.16s;
+    font-family:inherit;
+  }
+  .tab:hover{color:#D6EDE5}
+  .tab.active{background:linear-gradient(180deg,rgba(143,227,192,.26),rgba(143,227,192,.12));color:#E4FFF5;box-shadow:inset 0 0 0 1px rgba(143,227,192,.32)}
+
+  .p-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:2px 16px 14px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent}
+  .p-body::-webkit-scrollbar{width:8px}
+  .p-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:99px}
+  .p-body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22)}
+  .tabpane{display:none;animation:fade .18s ease}
+  .tabpane.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+  .block-title{
+    font-size:10.5px;font-weight:700;letter-spacing:1.1px;color:#7E918B;
+    margin:18px 0 8px;text-transform:uppercase;
+  }
+  .block-title:first-child{margin-top:4px}
+
+  .hint{font-size:11.5px;line-height:1.55;color:var(--muted);margin:8px 0 0}
+  .hint b{color:#C6E6DA;font-weight:600}
+
+  .seg{display:flex;gap:4px;background:rgba(255,255,255,.055);border-radius:12px;padding:4px}
+  .seg button{
+    flex:1;border:0;background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;
+    font-size:12px;font-weight:600;padding:9px 4px;border-radius:9px;transition:.16s;white-space:nowrap;
+  }
+  .seg button:hover{color:#D6EDE5}
+  .seg button.on{background:linear-gradient(180deg,rgba(143,227,192,.3),rgba(143,227,192,.13));color:#E6FFF7;box-shadow:inset 0 0 0 1px rgba(143,227,192,.36)}
+  .seg.small button{font-size:11.5px;padding:8px 2px}
+
+  .slots{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+  .slot{
+    position:relative;display:flex;align-items:center;gap:11px;padding:9px;
+    background:rgba(255,255,255,.035);border:1px dashed rgba(255,255,255,.16);
+    border-radius:13px;cursor:pointer;transition:.16s;
+  }
+  .slot:hover,.slot.over{background:rgba(143,227,192,.08);border-color:rgba(143,227,192,.5)}
+  .slot input{display:none}
+  .slot .thumb{
+    width:46px;height:46px;border-radius:10px;flex:0 0 auto;object-fit:cover;
+    background:#0c0f15;border:1px solid rgba(255,255,255,.08);
+  }
+  .slot .meta{flex:1;min-width:0}
+  .slot .meta b{display:block;font-size:12px;font-weight:600}
+  .slot .meta small{display:block;font-size:10.5px;color:var(--muted);margin-top:3px}
+  .slot .badge{
+    font-size:9.5px;font-weight:700;color:#0E241D;background:var(--accent);
+    border-radius:99px;padding:2px 7px;letter-spacing:.2px;
+  }
+  .slot .x{
+    position:absolute;top:-6px;right:-6px;width:21px;height:21px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.18);background:#2A303A;color:#D8E6E1;
+    font-size:10px;cursor:pointer;display:grid;place-items:center;padding:0;
+  }
+  .slot .x:hover{background:#3A4350}
+
+  body.mode-simple .exp-only{display:none!important}
+  body.mode-exp .simple-only{display:none!important}
+
+  .ghost{
+    width:100%;margin-top:8px;padding:9px;border-radius:11px;cursor:pointer;
+    background:rgba(255,255,255,.04);border:1px solid var(--line);color:#BFD6CD;
+    font-size:11.5px;font-weight:600;font-family:inherit;transition:.15s;
+  }
+  .ghost:hover{background:rgba(143,227,192,.12);color:#E2FFF4;border-color:rgba(143,227,192,.38)}
+
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 4px}
+  .row:first-child{margin-top:4px}
+  .row > span:first-child{font-size:12px;color:#D3E4DE}
+  .val{font-size:11.5px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;
+    cursor:pointer;margin:0;display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:rgba(255,255,255,.13)}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;
+    background:linear-gradient(180deg,#CDF7E4,#6FD5AE);border:0;
+    box-shadow:0 2px 7px rgba(0,0,0,.5);
+  }
+  input[type=range]::-moz-range-track{height:5px;border-radius:99px;background:rgba(255,255,255,.13)}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:#8FE3C0}
+
+  .switch{
+    position:relative;width:42px;height:24px;border-radius:99px;border:0;cursor:pointer;
+    background:rgba(255,255,255,.14);transition:background .18s;flex:0 0 auto;padding:0;
+  }
+  .switch::after{
+    content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;
+    background:#fff;transition:left .18s;box-shadow:0 1px 3px rgba(0,0,0,.4);
+  }
+  .switch.on{background:linear-gradient(90deg,#4FC79C,#8FE3C0)}
+  .switch.on::after{left:21px}
+
+  .primary{
+    width:100%;margin-top:6px;padding:12px;border-radius:13px;border:0;cursor:pointer;
+    font-family:inherit;font-size:13px;font-weight:700;color:#08130F;
+    background:linear-gradient(180deg,#A7F0D2,#63D3A9);
+    box-shadow:0 8px 22px -10px rgba(143,227,192,.9), inset 0 1px 0 rgba(255,255,255,.5);
+    transition:filter .15s,transform .1s;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+  }
+  .primary:hover{filter:brightness(1.06)}
+  .primary:active{transform:translateY(1px)}
+  .primary.on{background:linear-gradient(180deg,#F7B6C2,#EE8CA0);color:#2A0B12;box-shadow:0 8px 22px -10px rgba(238,140,160,.8), inset 0 1px 0 rgba(255,255,255,.5)}
+  .primary kbd{
+    font-family:inherit;font-size:10px;padding:1px 6px;border-radius:5px;
+    background:rgba(0,0,0,.18);color:rgba(0,0,0,.6);font-weight:700;
+  }
+
+  .meter-wrap{margin-top:14px}
+  .meter{position:relative;height:14px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+  .meter .fill{
+    position:absolute;top:0;left:0;bottom:0;width:0%;border-radius:99px;
+    background:linear-gradient(90deg,#54CDA2,#B8E986 68%,#FFD166);
+    transition:width .04s linear;
+  }
+  .meter .gate{position:absolute;top:-2px;bottom:-2px;width:2px;background:rgba(255,255,255,.75);border-radius:2px;left:23%}
+  .meter-labels{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:6px}
+
+  select{
+    width:100%;margin-top:6px;padding:10px 12px;border-radius:11px;font-family:inherit;font-size:12px;
+    color:#DCEDE7;background:rgba(255,255,255,.055);border:1px solid var(--line);
+    -webkit-appearance:none;appearance:none;cursor:pointer;
+    background-image:linear-gradient(45deg,transparent 50%,#8FA8A0 50%),linear-gradient(135deg,#8FA8A0 50%,transparent 50%);
+    background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;
+    background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  }
+
+  .swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+  .sw{
+    position:relative;height:50px;border-radius:11px;cursor:pointer;padding:0;
+    border:2px solid transparent;transition:.15s;overflow:hidden;
+    display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;
+    font-family:inherit;font-size:9px;font-weight:800;letter-spacing:-.2px;
+  }
+  .sw:hover{transform:translateY(-2px)}
+  .sw.on{border-color:#8FE3C0;box-shadow:0 0 0 3px rgba(143,227,192,.2)}
+  .sw.green{background:#00FF00;color:#0B3A0B}
+  .sw.blue{background:#0000FF;color:#C9CBFF}
+  .sw.magenta{background:#FF00FF;color:#3A003A}
+  .sw.dark{background:#14161f;color:#9FB2AC;border:2px solid rgba(255,255,255,.16)}
+  .sw.transparent{
+    background-image:linear-gradient(45deg,#3a3f49 25%,transparent 25%,transparent 75%,#3a3f49 75%),
+                     linear-gradient(45deg,#3a3f49 25%,#2b2f38 25%,#2b2f38 75%,#3a3f49 75%);
+    background-size:14px 14px;background-position:0 0,7px 7px;color:#D7E5E0;
+  }
+
+  details.obs{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03);padding:0 12px}
+  details.obs summary{cursor:pointer;font-size:11.5px;font-weight:600;color:#C9DED6;padding:11px 0;list-style:none}
+  details.obs summary::-webkit-details-marker{display:none}
+  details.obs summary::after{content:"+";float:right;color:var(--muted);font-size:14px;line-height:1}
+  details.obs[open] summary::after{content:"-"}
+  details.obs ol{margin:0 0 12px;padding-left:17px;font-size:11px;line-height:1.75;color:var(--muted)}
+  details.obs code{font-size:10.5px;background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px;color:#CFEDE3}
+
+  ul.tips{margin:10px 0 0;padding-left:15px;font-size:11px;line-height:1.85;color:var(--muted)}
+  ul.tips li::marker{color:rgba(143,227,192,.7)}
+
+  .p-foot{
+    display:flex;align-items:center;gap:8px;padding:10px 16px 14px;
+    border-top:1px solid rgba(255,255,255,.06);font-size:10.5px;color:var(--muted);
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:#5E6F6A;flex:0 0 auto;transition:.2s}
+  .dot.live{background:#5FD9A9;box-shadow:0 0 8px #5FD9A9}
+  .dot.test{background:#FFC65C;box-shadow:0 0 8px #FFC65C}
+  .p-foot .grow{flex:1}
+  #saveState{font-variant-numeric:tabular-nums}
+
+  /* 방송 모드의 숨은 설정 버튼 */
+  #hoverZone{
+    position:fixed;top:0;right:0;width:160px;height:120px;z-index:40;
+    display:none;justify-content:flex-end;align-items:flex-start;padding:14px;
+  }
+  body.broadcast #hoverZone{display:flex}
+  #openBtn{
+    display:flex;align-items:center;gap:7px;padding:8px 13px;border-radius:99px;
+    border:1px solid rgba(255,255,255,.2);background:rgba(14,17,22,.82);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    color:#DCEFE8;font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+    opacity:0;transform:translateY(-8px);pointer-events:none;transition:.22s;
+    box-shadow:0 8px 20px rgba(0,0,0,.4);
+  }
+  #hoverZone:hover #openBtn{opacity:1;transform:none;pointer-events:auto}
+
+  #toast{
+    position:fixed;left:50%;bottom:34px;transform:translate(-50%,12px);z-index:60;
+    background:rgba(13,16,21,.94);border:1px solid rgba(143,227,192,.32);color:#E8F7F1;
+    padding:10px 18px;border-radius:99px;font-size:12.5px;font-weight:500;
+    opacity:0;pointer-events:none;transition:.25s;white-space:nowrap;
+    box-shadow:0 14px 34px rgba(0,0,0,.5);max-width:90vw;overflow:hidden;text-overflow:ellipsis;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  body.broadcast #toast{display:none}
+
+  @media (max-height:760px){
+    .p-head{padding:13px 14px 10px}
+    .block-title{margin:14px 0 7px}
+  }
+</style>
+</head>
+<body class="mode-simple">
+
+<div id="stage">
+  <div id="checker"></div>
+  <div id="avatarWrap" class="pos-right">
+    <div id="mirror">
+      <div id="sway">
+        <div id="breathe">
+          <div id="bounce">
+            <img class="layer" id="layerBase" alt="아바타">
+            <img class="layer" id="layerTalk" alt="">
+            <img class="layer" id="layerBlink" alt="">
+            <div id="mouth" title="드래그해서 입 위치를 맞춰 보세요">
+              <svg id="mouthSvg" viewBox="0 0 200 140" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                <g id="mouthG"></g>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<aside id="panel" aria-label="버추얼 아바타 설정">
+  <header class="p-head">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="26" height="26">
+        <ellipse cx="12.4" cy="13.2" rx="6.2" ry="8.4" transform="rotate(-18 12.4 13.2)" fill="#A8D96A"/>
+        <circle cx="9.6" cy="9.4" r="1.15" fill="#7BAE43"/>
+        <circle cx="11.4" cy="13" r="1.15" fill="#7BAE43"/>
+        <circle cx="15" cy="16.4" r="1.15" fill="#7BAE43"/>
+        <circle cx="10.2" cy="17" r="1.15" fill="#7BAE43"/>
+        <path d="M15.6 6.6c1.6-1.5 3.4-1.6 4.4-.9-.6 1.3-2.2 2.2-3.9 2.1z" fill="#8FCB5B"/>
+      </svg>
+    </div>
+    <div>
+      <h1>피클 버추얼 스튜디오</h1>
+      <p>방송용 아바타 · OBS 지원</p>
+    </div>
+    <div class="grow"></div>
+    <button class="icon-btn" id="hidePanel" title="방송 모드 (H)" aria-label="방송 모드">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5L9 12l5.5 5.5"/><path d="M19 5v14" opacity=".45"/></svg>
+    </button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="avatar">아바타</button>
+    <button class="tab" data-tab="voice">음성</button>
+    <button class="tab" data-tab="stream">방송</button>
+  </nav>
+
+  <div class="p-body">
+    <!-- 아바타 -->
+    <section class="tabpane active" data-pane="avatar">
+      <div class="seg" id="modeSeg">
+        <button data-mode="simple" class="on">사진 1장</button>
+        <button data-mode="exp">표정 PNGTuber</button>
+      </div>
+      <p class="hint" id="modeHint"></p>
+
+      <div class="slots">
+        <label class="slot" data-slot="base">
+          <input type="file" accept="image/*">
+          <img class="thumb" data-thumb="base" alt="">
+          <div class="meta">
+            <b>기본 사진</b>
+            <small>입 다문 상태 · 클릭 또는 끌어다 놓기</small>
+          </div>
+          <span class="badge" data-badge="base">프리셋</span>
+          <button class="x" data-clear="base" title="지우기" aria-label="지우기">×</button>
+        </label>
+
+        <label class="slot exp-only" data-slot="talk">
+          <input type="file" accept="image/*">
+          <img class="thumb" data-thumb="talk" alt="">
+          <div class="meta">
+            <b>말할 때 사진</b>
+            <small>입 벌린 상태</small>
+          </div>
+          <span class="badge" data-badge="talk">프리셋</span>
+          <button class="x" data-clear="talk" title="지우기" aria-label="지우기">×</button>
+        </label>
+
+        <label class="slot exp-only" data-slot="blink">
+          <input type="file" accept="image/*">
+          <img class="thumb" data-thumb="blink" alt="">
+          <div class="meta">
+            <b>눈 감은 사진 <span style="color:var(--muted);font-weight:500">(선택)</span></b>
+            <small>없으면 깜빡임은 생략돼요</small>
+          </div>
+          <span class="badge" data-badge="blink">프리셋</span>
+          <button class="x" data-clear="blink" title="지우기" aria-label="지우기">×</button>
+        </label>
+      </div>
+      <button class="ghost" id="resetPreset">기본 캐릭터로 되돌리기</button>
+
+      <div class="simple-only">
+        <div class="block-title">립싱크 입 오버레이</div>
+        <div class="seg small" id="mouthSeg">
+          <button data-mouth="round" class="on">동그란 입</button>
+          <button data-mouth="smile">웃는 입</button>
+          <button data-mouth="cat">고양이</button>
+        </div>
+        <div class="row"><span>가로 위치</span><span class="val" data-val="mx">50%</span></div>
+        <input type="range" id="mouthX" min="0" max="100" step="0.2">
+        <div class="row"><span>세로 위치</span><span class="val" data-val="my">64.6%</span></div>
+        <input type="range" id="mouthY" min="0" max="100" step="0.2">
+        <div class="row"><span>입 크기</span><span class="val" data-val="mw">16%</span></div>
+        <input type="range" id="mouthW" min="3" max="45" step="0.2">
+        <p class="hint">캐릭터의 입을 마우스로 <b>끌어서</b> 옮길 수도 있어요.</p>
+      </div>
+
+      <div class="block-title">호흡 · 움직임</div>
+      <div class="row"><span>호흡 속도</span><span class="val" data-val="bspeed">4.2초</span></div>
+      <input type="range" id="breathSpeed" min="1.6" max="10" step="0.1">
+      <div class="row"><span>호흡 강도</span><span class="val" data-val="bamp">8px</span></div>
+      <input type="range" id="breathAmp" min="0" max="26" step="0.5">
+
+      <div class="exp-only">
+        <div class="row"><span>눈깜빡임</span><button class="switch on" id="blinkSwitch" aria-label="눈깜빡임"></button></div>
+      </div>
+
+      <div class="block-title">바로 테스트</div>
+      <div class="row" style="margin-top:4px"><span>테스트 말하기</span><button class="switch js-test" id="testSwitch2" aria-label="테스트 말하기"></button></div>
+      <p class="hint">마이크 없이도 입과 바운스가 움직여요. 세팅이 끝났으면 방송 탭에서 <b>방송 모드</b>로 넘어가세요.</p>
+
+      <div class="block-title">사진 팁</div>
+      <ul class="tips">
+        <li>얼굴이 정면으로 나온 사진이 제일 자연스러워요.</li>
+        <li>배경이 단순한 사진은 <b>투명 배경</b>과 잘 어울려요.</li>
+        <li>표정 모드는 세 장의 위치와 크기가 같아야 튀지 않아요.</li>
+        <li>사진은 최대 900px로 줄여서 브라우저에 저장돼요.</li>
+      </ul>
+    </section>
+
+    <!-- 음성 -->
+    <section class="tabpane" data-pane="voice">
+      <div class="block-title">마이크</div>
+      <button class="primary" id="micBtn">
+        <span id="micIco" class="ico">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="9" y="2.6" width="6" height="11" rx="3"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0"/><path d="M12 17.6V21"/></svg>
+        </span>
+        <span id="micLabel">마이크 시작</span>
+      </button>
+
+      <div class="row" style="margin-top:16px"><span>입력 장치</span></div>
+      <select id="deviceSel"><option>기본 마이크</option></select>
+
+      <div class="meter-wrap">
+        <div class="meter"><div class="fill" id="levelFill"></div><div class="gate" id="gateMark"></div></div>
+        <div class="meter-labels"><span>입력 레벨</span><span id="levelTxt">0%</span></div>
+      </div>
+
+      <div class="row"><span>반응 임계값</span><span class="val" data-val="thr">22</span></div>
+      <input type="range" id="threshold" min="1" max="95" step="1">
+
+      <div class="row"><span>바운스 강도</span><span class="val" data-val="bounce">10</span></div>
+      <input type="range" id="bounce" min="0" max="30" step="0.5">
+
+      <div class="row" style="margin-top:18px"><span>테스트 말하기</span><button class="switch js-test" id="testSwitch" aria-label="테스트 말하기"></button></div>
+      <p class="hint">마이크 없이도 <b>테스트 모드</b>를 켜면 입과 바운스가 실제처럼 움직여요. 방송 전 세팅 확인용으로 쓰세요.</p>
+
+      <p class="hint" style="margin-top:14px">소리가 작게 잡히면 <b>반응 임계값</b>을 왼쪽으로 내려 주세요. 임계값이 낮을수록 작은 소리에도 입이 열려요.</p>
+    </section>
+
+    <!-- 방송 -->
+    <section class="tabpane" data-pane="stream">
+      <div class="block-title">배경</div>
+      <div class="swatches" id="bgSwatches">
+        <button class="sw green on" data-bg="green">그린</button>
+        <button class="sw blue" data-bg="blue">블루</button>
+        <button class="sw magenta" data-bg="magenta">마젠타</button>
+        <button class="sw dark" data-bg="dark">다크</button>
+        <button class="sw transparent" data-bg="transparent">투명</button>
+      </div>
+
+      <div class="block-title">배치</div>
+      <div class="seg" id="posSeg">
+        <button data-pos="right" class="on">우측 하단</button>
+        <button data-pos="left">좌측 하단</button>
+        <button data-pos="center">중앙</button>
+      </div>
+      <div class="row"><span>아바타 크기</span><span class="val" data-val="size">62%</span></div>
+      <input type="range" id="sizeRange" min="20" max="115" step="1">
+      <div class="row"><span>좌우 반전</span><button class="switch" id="mirrorSwitch" aria-label="좌우 반전"></button></div>
+
+      <button class="primary" id="broadcastBtn" style="margin-top:18px">방송 모드 시작 <kbd>H</kbd></button>
+      <p class="hint">방송 모드에서는 컨트롤이 모두 숨고 아바타만 남아요. 오른쪽 위 구석에 마우스를 올리면 작은 <b>설정 열기</b> 버튼이 나타나요.</p>
+
+      <details class="obs">
+        <summary>OBS에 넣는 방법</summary>
+        <ol>
+          <li>OBS에서 <b>소스 추가 → 브라우저</b>를 고릅니다.</li>
+          <li><b>로컬 파일</b>에 체크하고 이 <code>virtual-tuber.html</code> 파일을 선택합니다.</li>
+          <li>너비 <code>1920</code>, 높이 <code>1080</code>으로 맞춥니다.</li>
+          <li>배경 <b>투명</b>을 쓰면 크로마키 없이 깔끔하게 합성됩니다.</li>
+          <li>소스를 <b>우클릭 → 상호작용</b>으로 창을 띄워 <b>마이크 시작</b>과 <b>방송 모드(H)</b>를 한 번씩 누릅니다.</li>
+          <li>방송 중 설정을 바꾸려면 우상단 구석에 마우스를 올려 <b>설정 열기</b>를 누릅니다.</li>
+        </ol>
+      </details>
+    </section>
+  </div>
+
+  <footer class="p-foot">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">마이크 꺼짐</span>
+    <span class="grow"></span>
+    <span id="saveState">자동 저장</span>
+  </footer>
+</aside>
+
+<div id="hoverZone">
+  <button id="openBtn">
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h4M14 17h6"/><circle cx="16" cy="7" r="2.2"/><circle cx="11" cy="17" r="2.2"/></svg>
+    설정 열기
+  </button>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ══════════════════════════════════════════════════════
+     0. 작은 도우미
+     ══════════════════════════════════════════════════════ */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.prototype.slice.call(r.querySelectorAll(s));
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const num = (v, d, a, b) => { const n = Number(v); return isFinite(n) ? clamp(n, a, b) : d; };
+
+  /* ══════════════════════════════════════════════════════
+     1. 기본 SVG 캐릭터 프리셋 (입 다문 / 입 벌린 / 눈 감은)
+     ══════════════════════════════════════════════════════ */
+  const PRESET_W = 600, PRESET_H = 820;
+  const PRESET_VB = '92 196 416 632';      // 캐릭터에 꽉 차게 잘라낸 화면
+
+  function presetSVG(kind) {
+    const eyes = kind === 'blink' ? `
+        <ellipse cx="236" cy="428" rx="60" ry="64" fill="url(#eyepatch)"/>
+        <ellipse cx="364" cy="428" rx="60" ry="64" fill="url(#eyepatch)"/>
+        <path d="M196 430 Q236 464 276 430" fill="none" stroke="#2F4A46" stroke-width="8.5" stroke-linecap="round"/>
+        <path d="M324 430 Q364 464 404 430" fill="none" stroke="#2F4A46" stroke-width="8.5" stroke-linecap="round"/>` : `
+        <g>
+          <ellipse cx="236" cy="428" rx="41" ry="46" fill="#FFFDF9"/>
+          <ellipse cx="364" cy="428" rx="41" ry="46" fill="#FFFDF9"/>
+          <circle cx="238" cy="432" r="27" fill="#2F4A46"/>
+          <circle cx="366" cy="432" r="27" fill="#2F4A46"/>
+          <circle cx="249" cy="420" r="9.5" fill="#FFFFFF"/>
+          <circle cx="377" cy="420" r="9.5" fill="#FFFFFF"/>
+          <circle cx="227" cy="445" r="5" fill="#FFFFFF" opacity=".7"/>
+          <circle cx="355" cy="445" r="5" fill="#FFFFFF" opacity=".7"/>
+        </g>`;
+
+    const mouth = kind === 'open' ? `
+        <ellipse cx="300" cy="536" rx="31" ry="36" fill="#4A2530"/>
+        <ellipse cx="300" cy="560" rx="23" ry="15" fill="#F58FA2"/>
+        <path d="M270 516 Q300 505 330 516 L330 527 Q300 537 270 527 Z" fill="#FFFDF9"/>` : `
+        <path d="M281 527 Q300 541 319 527" fill="none" stroke="#4A2530" stroke-width="6.5" stroke-linecap="round"/>`;
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${PRESET_VB}">
+      <defs>
+        <linearGradient id="hood" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#FCF8EF"/><stop offset="1" stop-color="#EBE1D0"/>
+        </linearGradient>
+        <radialGradient id="face" cx="50%" cy="42%" r="62%">
+          <stop offset="0" stop-color="#FFEBDE"/><stop offset="1" stop-color="#FFD8C2"/>
+        </radialGradient>
+        <radialGradient id="eyepatch">
+          <stop offset="0" stop-color="#FFE4D4"/>
+          <stop offset=".84" stop-color="#FFE4D4"/>
+          <stop offset="1" stop-color="#FFE4D4" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="hairg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#83DCBE"/><stop offset="1" stop-color="#5FC1A4"/>
+        </linearGradient>
+      </defs>
+
+      <!-- 뒤 머리 -->
+      <ellipse cx="300" cy="418" rx="196" ry="202" fill="#4FB79C"/>
+
+      <!-- 몸 (후드) -->
+      <path d="M300 598 C 210 598 144 646 124 820 L 476 820 C 456 646 390 598 300 598 Z"
+            fill="url(#hood)" stroke="#DCD0BA" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M236 604 Q300 664 364 604" fill="none" stroke="#DCD0BA" stroke-width="7" stroke-linecap="round"/>
+      <path d="M300 648 L300 820" fill="none" stroke="#DCD0BA" stroke-width="5"/>
+      <path d="M262 616 C 256 660 262 692 255 720" fill="none" stroke="#C8BAA0" stroke-width="6" stroke-linecap="round"/>
+      <path d="M338 616 C 344 660 338 692 345 720" fill="none" stroke="#C8BAA0" stroke-width="6" stroke-linecap="round"/>
+
+      <!-- 목 / 귀 -->
+      <rect x="266" y="548" width="68" height="76" rx="30" fill="#F2C0A9"/>
+      <ellipse cx="146" cy="446" rx="26" ry="33" fill="#F7C9B3"/>
+      <ellipse cx="454" cy="446" rx="26" ry="33" fill="#F7C9B3"/>
+
+      <!-- 얼굴 -->
+      <ellipse cx="300" cy="420" rx="160" ry="182" fill="url(#face)"/>
+
+      <!-- 앞머리 -->
+      <path d="M128 418 C 124 260 194 206 300 206 C 406 206 476 260 472 418
+               C 456 356 430 316 392 294 C 380 340 336 356 300 326
+               C 264 356 220 342 208 296 C 170 318 144 356 128 418 Z"
+            fill="url(#hairg)"/>
+      <path d="M132 404 C 116 472 120 548 140 606 C 157 566 154 496 158 444 Z" fill="url(#hairg)"/>
+      <path d="M468 404 C 484 472 480 548 460 606 C 443 566 446 496 442 444 Z" fill="url(#hairg)"/>
+      <path d="M206 300 Q266 244 342 240" fill="none" stroke="#A8EBD6" stroke-width="11"
+            stroke-linecap="round" opacity=".55"/>
+
+      <!-- 볼 / 코 -->
+      <ellipse cx="188" cy="504" rx="35" ry="17" fill="#FFB0BC" opacity=".5"/>
+      <ellipse cx="412" cy="504" rx="35" ry="17" fill="#FFB0BC" opacity=".5"/>
+      <path d="M292 492 Q300 499 308 492" fill="none" stroke="#E2A78F" stroke-width="5" stroke-linecap="round"/>
+
+      ${eyes}
+      ${mouth}
+
+      <!-- 피클 머리핀 -->
+      <g transform="translate(414 292) rotate(-14)">
+        <ellipse rx="15" ry="29" fill="#A8D96A"/>
+        <circle cx="-6" cy="-8" r="3.4" fill="#7FBA46"/>
+        <circle cx="5" cy="1" r="3.4" fill="#7FBA46"/>
+        <circle cx="-4" cy="11" r="3.4" fill="#7FBA46"/>
+        <path d="M0 -29 q 9 -8 14 -3" fill="none" stroke="#6FA83E" stroke-width="4" stroke-linecap="round"/>
+      </g>
+    </svg>`;
+
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/\s{2,}/g, ' '));
+  }
+
+  const PRESET = { closed: presetSVG('closed'), open: presetSVG('open'), blink: presetSVG('blink') };
+  const PRESET_ASPECT = 416 / 632;
+
+  /* ══════════════════════════════════════════════════════
+     2. 입 모양 3종 (열림 정도는 세로 스케일로 표현)
+     ══════════════════════════════════════════════════════ */
+  const MOUTHS = {
+    round:
+      '<ellipse cx="100" cy="70" rx="52" ry="62" fill="#4A2530"/>' +
+      '<ellipse cx="100" cy="104" rx="34" ry="22" fill="#F58FA2"/>' +
+      '<path d="M62 34 Q100 22 138 34 L138 45 Q100 55 62 45 Z" fill="#FFFDF8"/>',
+    smile:
+      '<path d="M24 46 Q100 12 176 46 Q176 108 100 130 Q24 108 24 46 Z" fill="#4A2530"/>' +
+      '<path d="M46 114 Q100 140 154 114 Q138 134 100 134 Q62 134 46 114 Z" fill="#F58FA2"/>' +
+      '<path d="M38 47 Q100 26 162 47 L162 59 Q100 45 38 59 Z" fill="#FFFDF8"/>',
+    cat:
+      '<path d="M22 54 Q52 18 100 54 Q148 18 178 54 Q178 122 100 130 Q22 122 22 54 Z" fill="#4A2530"/>' +
+      '<ellipse cx="100" cy="112" rx="42" ry="18" fill="#F58FA2"/>' +
+      '<path d="M30 54 Q52 32 100 54 Q148 32 170 54 L170 62 Q100 48 30 62 Z" fill="#FFFDF8"/>'
+  };
+
+  /* ══════════════════════════════════════════════════════
+     3. 상태 + 저장
+     ══════════════════════════════════════════════════════ */
+  const KEY = 'pickle-virtual-studio-v1';
+
+  const state = {
+    mode: 'simple',
+    bg: 'green',
+    pos: 'right',
+    size: 62,
+    mirror: false,
+    mouth: { style: 'round', x: 50, y: 52.9, w: 18 },
+    breath: { speed: 4.2, amp: 8, scale: 0.012 },
+    bounce: 10,
+    threshold: 22,
+    blink: true,
+    deviceId: '',
+    images: { base: null, talk: null, blink: null }
+  };
+
+  let testMode = false;   // 저장하지 않음 (방송 중 실수 방지)
+
+  function hydrate(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.mode === 'exp' || d.mode === 'simple') state.mode = d.mode;
+    if (['green', 'blue', 'magenta', 'dark', 'transparent'].indexOf(d.bg) >= 0) state.bg = d.bg;
+    if (['right', 'left', 'center'].indexOf(d.pos) >= 0) state.pos = d.pos;
+    state.size = num(d.size, state.size, 20, 115);
+    state.mirror = !!d.mirror;
+    if (d.mouth && typeof d.mouth === 'object') {
+      if (['round', 'smile', 'cat'].indexOf(d.mouth.style) >= 0) state.mouth.style = d.mouth.style;
+      state.mouth.x = num(d.mouth.x, state.mouth.x, 0, 100);
+      state.mouth.y = num(d.mouth.y, state.mouth.y, 0, 100);
+      state.mouth.w = num(d.mouth.w, state.mouth.w, 3, 45);    }
+    if (d.breath && typeof d.breath === 'object') {
+      state.breath.speed = num(d.breath.speed, state.breath.speed, 1.6, 10);
+      state.breath.amp = num(d.breath.amp, state.breath.amp, 0, 26);
+      state.breath.scale = num(d.breath.scale, state.breath.scale, 0, 0.05);
+    }
+    state.bounce = num(d.bounce, state.bounce, 0, 30);
+    state.threshold = num(d.threshold, state.threshold, 1, 95);
+    if (typeof d.blink === 'boolean') state.blink = d.blink;
+    if (typeof d.deviceId === 'string') state.deviceId = d.deviceId;
+    if (d.images && typeof d.images === 'object') {
+      ['base', 'talk', 'blink'].forEach(function (k) {
+        const im = d.images[k];
+        if (im && typeof im.src === 'string' && im.src.indexOf('data:image/') === 0 && isFinite(im.aspect)) {
+          state.images[k] = { src: im.src, aspect: num(im.aspect, 1, 0.05, 20) };
+        } else {
+          state.images[k] = null;
+        }
+      });
+    }
+  }
+
+  let saveTimer = null;
+  function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350); }
+
+  function saveNow() {
+    const payload = {
+      v: 1, mode: state.mode, bg: state.bg, pos: state.pos, size: state.size,
+      mirror: state.mirror, mouth: state.mouth, breath: state.breath, bounce: state.bounce,
+      threshold: state.threshold, blink: state.blink, deviceId: state.deviceId,
+      images: state.images
+    };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(payload));
+      flashSaved(true);
+    } catch (e) {
+      try {
+        payload.images = { base: null, talk: null, blink: null };
+        localStorage.setItem(KEY, JSON.stringify(payload));
+        flashSaved(false);
+        toast('저장 공간이 부족해 사진은 저장하지 못했어요');
+      } catch (e2) { flashSaved(false); }
+    }
+  }
+
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) hydrate(JSON.parse(raw));
+    } catch (e) { /* 저장을 못 쓰는 환경이면 그냥 기본값으로 */ }
+  }
+
+  /* ══════════════════════════════════════════════════════
+     4. DOM
+     ══════════════════════════════════════════════════════ */
+  const body = document.body;
+  const wrap = $('#avatarWrap');
+  const bounce = $('#bounce');
+  const breathe = $('#breathe');
+  const layerBase = $('#layerBase');
+  const layerTalk = $('#layerTalk');
+  const layerBlink = $('#layerBlink');
+  const mouth = $('#mouth');
+  const mouthSvg = $('#mouthSvg');
+  const mouthG = $('#mouthG');
+  const levelFill = $('#levelFill');
+  const gateMark = $('#gateMark');
+  const levelTxt = $('#levelTxt');
+  const statusDot = $('#statusDot');
+  const statusText = $('#statusText');
+  const saveState = $('#saveState');
+  const toastEl = $('#toast');
+
+  let toastTimer = null;
+  function toast(msg) {
+    if (body.classList.contains('broadcast')) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+  }
+
+  let savedTimer = null;
+  function flashSaved(ok) {
+    saveState.textContent = ok === false ? '저장 실패' : '저장됨';
+    saveState.style.color = ok === false ? '#FF9C9C' : '';
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(function () { saveState.textContent = '자동 저장'; saveState.style.color = ''; }, 1800);
+  }
+
+  /* ══════════════════════════════════════════════════════
+     5. 화면 반영
+     ══════════════════════════════════════════════════════ */
+  function avatarAspect() {
+    return state.images.base ? state.images.base.aspect : PRESET_ASPECT;
+  }
+
+  function layoutAvatar() {
+    const aspect = avatarAspect();
+    let h = window.innerHeight * (state.size / 100);
+    let w = h * aspect;
+    const maxW = window.innerWidth * 0.94;
+    if (w > maxW) { w = maxW; h = w / aspect; }
+    wrap.style.height = Math.round(h) + 'px';
+    wrap.style.width = Math.round(w) + 'px';
+  }
+
+  const BG_COLOR = { green: '#00FF00', blue: '#0000FF', magenta: '#FF00FF', dark: '#14161F', transparent: 'transparent' };
+
+  function applyBg() {
+    document.documentElement.style.setProperty('--bg', BG_COLOR[state.bg] || '#00FF00');
+    body.classList.toggle('is-transparent', state.bg === 'transparent');
+    $$('#bgSwatches .sw').forEach(function (b) { b.classList.toggle('on', b.dataset.bg === state.bg); });
+  }
+
+  function applyPos() {
+    wrap.classList.remove('pos-right', 'pos-left', 'pos-center');
+    wrap.classList.add('pos-' + state.pos);
+    $$('#posSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.pos === state.pos); });
+  }
+
+  function applyMode() {
+    body.classList.toggle('mode-simple', state.mode === 'simple');
+    body.classList.toggle('mode-exp', state.mode === 'exp');
+    $$('#modeSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === state.mode); });
+    $('#modeHint').textContent = state.mode === 'exp'
+      ? '사진 2~3장으로 입 모양이 통째로 바뀌어요. 눈 감은 사진은 선택이에요.'
+      : '사진 한 장이면 충분해요. 입은 오버레이로 붙여서 움직여요.';
+  }
+
+  function applyMouthStyle() {
+    mouthG.innerHTML = MOUTHS[state.mouth.style] || MOUTHS.round;
+    $$('#mouthSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.mouth === state.mouth.style); });
+  }
+
+  function applyMouthBox() {
+    mouth.style.left = state.mouth.x + '%';
+    mouth.style.top = state.mouth.y + '%';
+    mouth.style.width = state.mouth.w + '%';
+  }
+
+  function applyBreath() {
+    breathe.style.setProperty('--bdur', state.breath.speed + 's');
+    breathe.style.setProperty('--bamp', state.breath.amp + 'px');
+    breathe.style.setProperty('--bscale', state.breath.scale);
+  }
+
+  function srcFor(key) {
+    const im = state.images[key];
+    if (im) return im.src;
+    return key === 'base' ? PRESET.closed : (key === 'talk' ? PRESET.open : PRESET.blink);
+  }
+
+  function applyImages() {
+    layerBase.src = srcFor('base');
+    layerTalk.src = srcFor('talk');
+    layerBlink.src = srcFor('blink');
+    layoutAvatar();
+    syncSlots();
+  }
+
+  function syncSlots() {
+    ['base', 'talk', 'blink'].forEach(function (k) {
+      const thumb = $('[data-thumb="' + k + '"]');
+      const badge = $('[data-badge="' + k + '"]');
+      const clear = $('[data-clear="' + k + '"]');
+      if (thumb) thumb.src = srcFor(k);
+      if (badge) badge.style.display = (!state.images[k] && (k === 'base' || !state.images.base)) ? '' : 'none';
+      if (clear) clear.style.display = state.images[k] ? 'grid' : 'none';
+    });
+  }
+
+  function gateValue() {
+    return 0.04 + (state.threshold / 100) * 0.86;
+  }
+
+  function syncControls() {
+    $('#mouthX').value = state.mouth.x;
+    $('#mouthY').value = state.mouth.y;
+    $('#mouthW').value = state.mouth.w;
+    $('[data-val="mx"]').textContent = state.mouth.x.toFixed(1) + '%';
+    $('[data-val="my"]').textContent = state.mouth.y.toFixed(1) + '%';
+    $('[data-val="mw"]').textContent = state.mouth.w.toFixed(0) + '%';
+
+    $('#breathSpeed').value = state.breath.speed;
+    $('#breathAmp').value = state.breath.amp;
+    $('[data-val="bspeed"]').textContent = state.breath.speed.toFixed(1) + '초';
+    $('[data-val="bamp"]').textContent = Math.round(state.breath.amp) + 'px';
+
+    $('#threshold').value = state.threshold;
+    $('#bounce').value = state.bounce;
+    $('[data-val="thr"]').textContent = state.threshold;
+    $('[data-val="bounce"]').textContent = state.bounce;
+
+    $('#sizeRange').value = state.size;
+    $('[data-val="size"]').textContent = state.size + '%';
+
+    $('#blinkSwitch').classList.toggle('on', state.blink);
+    $('#mirrorSwitch').classList.toggle('on', state.mirror);
+    $('#testSwitch').classList.toggle('on', testMode);
+    $$('.js-test').forEach(function (b) { b.classList.toggle('on', testMode); });
+
+    gateMark.style.left = (gateValue() * 100).toFixed(1) + '%';
+    body.classList.toggle('mirrored', state.mirror);
+  }
+
+  function applyAll() {
+    applyMode(); applyBg(); applyPos(); applyBreath(); applyMouthStyle(); applyMouthBox();
+    applyImages();
+    syncControls();
+    layoutAvatar();
+  }
+
+  /* ══════════════════════════════════════════════════════
+     6. 사진 업로드 (캔버스로 리사이징 후 저장)
+     ══════════════════════════════════════════════════════ */
+  const SLOT_NAME = { base: '기본', talk: '말할 때', blink: '눈 감은' };
+
+  function processImage(file) {
+    return new Promise(function (resolve, reject) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const MAX = 900;
+          const scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, w, h);
+          let out = '';
+          try { out = canvas.toDataURL('image/webp', 0.9); } catch (e) { out = ''; }
+          if (out.indexOf('data:image/webp') !== 0) out = canvas.toDataURL('image/png');
+          URL.revokeObjectURL(url);
+          resolve({ src: out, aspect: img.naturalWidth / img.naturalHeight });
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지를 열 수 없어요')); };
+      img.src = url;
+    });
+  }
+
+  function handleFile(file, key) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) { toast('이미지 파일만 넣을 수 있어요'); return; }
+    processImage(file).then(function (res) {
+      state.images[key] = res;
+      if (key !== 'base' && state.mode !== 'exp') state.mode = 'exp';
+      applyMode(); applyImages(); syncControls(); saveNow();
+      toast(SLOT_NAME[key] + ' 사진을 넣었어요' + (key === 'base' ? '' : ' · 표정 모드로 전환'));
+      if (key === 'base' && state.mode === 'exp' && !state.images.talk) {
+        setTimeout(function () { toast('‘말할 때’ 사진까지 넣으면 입이 움직여요'); }, 2800);
+      }
+    }).catch(function (err) {
+      toast('사진을 읽지 못했어요: ' + (err && err.message ? err.message : err));
+    });
+  }
+
+  $$('.slot').forEach(function (slot) {
+    const input = slot.querySelector('input[type=file]');
+    const key = slot.dataset.slot;
+
+    input.addEventListener('change', function (e) {
+      const f = e.target.files && e.target.files[0];
+      if (f) handleFile(f, key);
+      input.value = '';
+    });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      slot.addEventListener(ev, function (e) { e.preventDefault(); slot.classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+      slot.addEventListener(ev, function (e) { e.preventDefault(); slot.classList.remove('over'); });
+    });
+    slot.addEventListener('drop', function (e) {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f, key);
+    });
+    const clear = slot.querySelector('.x');
+    clear.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      state.images[key] = null;
+      applyImages(); saveNow();
+      toast(SLOT_NAME[key] + ' 사진을 프리셋으로 되돌렸어요');
+    });
+  });
+
+  $('#resetPreset').addEventListener('click', function () {
+    state.images = { base: null, talk: null, blink: null };
+    applyImages(); saveNow();
+    toast('기본 캐릭터로 되돌렸어요');
+  });
+
+  /* ══════════════════════════════════════════════════════
+     7. 컨트롤 배선
+     ══════════════════════════════════════════════════════ */
+  $$('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      $$('.tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
+      $$('.tabpane').forEach(function (p) { p.classList.toggle('active', p.dataset.pane === tab.dataset.tab); });
+    });
+  });
+
+  $$('#modeSeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.mode = b.dataset.mode;
+      applyMode(); syncControls(); saveSoon();
+      if (state.mode === 'exp') scheduleBlink();
+    });
+  });
+
+  $$('#mouthSeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.mouth.style = b.dataset.mouth;
+      applyMouthStyle(); saveSoon();
+    });
+  });
+
+  function bindRange(id, apply) {
+    const el = $('#' + id);
+    el.addEventListener('input', function () { apply(parseFloat(el.value)); syncControls(); });
+    el.addEventListener('change', function () { saveSoon(); });
+  }
+
+  bindRange('mouthX', function (v) { state.mouth.x = v; applyMouthBox(); });
+  bindRange('mouthY', function (v) { state.mouth.y = v; applyMouthBox(); });
+  bindRange('mouthW', function (v) { state.mouth.w = v; applyMouthBox(); });
+  bindRange('breathSpeed', function (v) { state.breath.speed = v; applyBreath(); });
+  bindRange('breathAmp', function (v) { state.breath.amp = v; applyBreath(); });
+  bindRange('threshold', function (v) { state.threshold = v; });
+  bindRange('bounce', function (v) { state.bounce = v; });
+
+  const sizeRange = $('#sizeRange');
+  sizeRange.addEventListener('input', function () {
+    state.size = parseFloat(sizeRange.value);
+    layoutAvatar(); syncControls();
+  });
+  sizeRange.addEventListener('change', saveSoon);
+
+  $$('#bgSwatches .sw').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.bg = b.dataset.bg;
+      applyBg(); saveSoon();
+      if (state.bg === 'transparent') toast('투명 배경 · OBS 브라우저 소스에서 그대로 비쳐요');
+    });
+  });
+
+  $$('#posSeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.pos = b.dataset.pos;
+      applyPos(); saveSoon();
+    });
+  });
+
+  $('#mirrorSwitch').addEventListener('click', function () {
+    state.mirror = !state.mirror;
+    syncControls(); saveSoon();
+  });
+
+  $('#blinkSwitch').addEventListener('click', function () {
+    state.blink = !state.blink;
+    syncControls(); saveSoon();
+    if (state.blink && state.mode === 'exp') scheduleBlink();
+  });
+
+  /* 입 드래그 */
+  let drag = null;
+  mouth.addEventListener('pointerdown', function (e) {
+    if (state.mode !== 'simple') return;
+    drag = { id: e.pointerId };
+    try { mouth.setPointerCapture(e.pointerId); } catch (err) {}
+    body.classList.add('dragging');
+    e.preventDefault();
+  });
+  mouth.addEventListener('pointermove', function (e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const r = wrap.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    let px = (e.clientX - r.left) / r.width;
+    const py = (e.clientY - r.top) / r.height;
+    if (state.mirror) px = 1 - px;
+    state.mouth.x = Math.round(clamp(px, 0, 1) * 1000) / 10;
+    state.mouth.y = Math.round(clamp(py, 0, 1) * 1000) / 10;
+    applyMouthBox(); syncControls();
+  });
+  function endDrag(e) {
+    if (!drag) return;
+    drag = null;
+    body.classList.remove('dragging');
+    if (e && e.target && e.target.releasePointerCapture) {
+      try { e.target.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    saveSoon();
+  }
+  mouth.addEventListener('pointerup', endDrag);
+  mouth.addEventListener('pointercancel', endDrag);
+
+  /* 방송 모드 */
+  function setBroadcast(on) {
+    body.classList.toggle('broadcast', on);
+    if (on) toastEl.classList.remove('show');
+  }
+  $('#hidePanel').addEventListener('click', function () { setBroadcast(true); });
+  $('#broadcastBtn').addEventListener('click', function () { setBroadcast(true); });
+  $('#openBtn').addEventListener('click', function () { setBroadcast(false); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'h') { setBroadcast(!body.classList.contains('broadcast')); }
+    else if (k === 'escape' && body.classList.contains('broadcast')) { setBroadcast(false); }
+    else if (k === 'm') { audio.running ? stopMic() : startMic(); }
+    else if (k === 't') { toggleTest(); }
+  });
+
+  /* ══════════════════════════════════════════════════════
+     8. 마이크 (Web Audio API)
+     ══════════════════════════════════════════════════════ */
+  let audio = { running: false, ctx: null, stream: null, analyser: null, src: null, sink: null, buf: null };
+  let micBusy = false;
+
+  const ICON_MIC = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="9" y="2.6" width="6" height="11" rx="3"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0"/><path d="M12 17.6V21"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2.6"/></svg>';
+
+  function updateStatus() {
+    if (audio.running) {
+      statusDot.className = 'dot live';
+      statusText.textContent = '마이크 켜짐';
+    } else if (testMode) {
+      statusDot.className = 'dot test';
+      statusText.textContent = '테스트 말하기';
+    } else {
+      statusDot.className = 'dot';
+      statusText.textContent = '마이크 꺼짐';
+    }
+    const btn = $('#micBtn');
+    btn.classList.toggle('on', audio.running);
+    $('#micLabel').textContent = micBusy ? '연결 중…' : (audio.running ? '마이크 중지' : '마이크 시작');
+    $('#micIco').innerHTML = audio.running ? ICON_STOP : ICON_MIC;
+  }
+
+  async function listDevices() {
+    const sel = $('#deviceSel');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      sel.innerHTML = '<option>이 브라우저는 장치 목록을 지원하지 않아요</option>';
+      return;
+    }
+    let devices = [];
+    try { devices = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+    const ins = devices.filter(function (d) { return d.kind === 'audioinput'; });
+    sel.innerHTML = '';
+    if (!ins.length) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = '사용 가능한 마이크가 없어요';
+      sel.appendChild(o);
+      return;
+    }
+    ins.forEach(function (d, i) {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || ('마이크 ' + (i + 1));
+      sel.appendChild(o);
+    });
+    const cur = state.deviceId || (ins[0] && ins[0].deviceId);
+    if (cur && ins.some(function (d) { return d.deviceId === cur; })) sel.value = cur;
+  }
+
+  async function startMic() {
+    if (audio.running || micBusy) return;
+    micBusy = true; updateStatus();
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('이 브라우저에서는 마이크를 쓸 수 없어요');
+      }
+      const constraints = {
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      };
+      if (state.deviceId) constraints.audio.deviceId = { exact: state.deviceId };
+
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.5;
+      const sink = ctx.createGain();
+      sink.gain.value = 0;                     // 소리는 내보내지 않음 (하울링 방지)
+      src.connect(analyser);
+      analyser.connect(sink);
+      sink.connect(ctx.destination);
+
+      audio = {
+        running: true, ctx: ctx, stream: stream, analyser: analyser, src: src, sink: sink,
+        buf: new Float32Array(analyser.fftSize)
+      };
+      await listDevices();
+      updateStatus();
+      toast('마이크 연결됐어요 · 말해 보세요');
+    } catch (err) {
+      const n = err && err.name;
+      if (n === 'NotAllowedError' || n === 'SecurityError') {
+        toast('마이크 권한이 거부됐어요. 주소창 옆 권한에서 마이크를 허용해 주세요');
+      } else if (n === 'NotFoundError' || n === 'OverconstrainedError') {
+        toast('마이크를 찾지 못했어요. 입력 장치를 바꿔 보세요');
+      } else {
+        toast('마이크를 열지 못했어요: ' + (n || (err && err.message) || '알 수 없는 오류'));
+      }
+      audio.running = false;
+    } finally {
+      micBusy = false;
+      updateStatus();
+    }
+  }
+
+  function stopMic() {
+    try { if (audio.stream) audio.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (audio.ctx && audio.ctx.close) audio.ctx.close(); } catch (e) {}
+    audio = { running: false, ctx: null, stream: null, analyser: null, src: null, sink: null, buf: null };
+    updateStatus();
+    toast('마이크를 껐어요');
+  }
+
+  $('#micBtn').addEventListener('click', function () {
+    if (audio.running) stopMic(); else startMic();
+  });
+
+  $('#deviceSel').addEventListener('change', function (e) {
+    state.deviceId = e.target.value;
+    saveSoon();
+    if (audio.running) {
+      stopMic();
+      setTimeout(startMic, 250);
+    }
+  });
+
+  function toggleTest() {
+    testMode = !testMode;
+    updateStatus(); syncControls();
+    toast(testMode ? '테스트 말하기 켜짐 · 마이크 없이 움직여요' : '테스트 말하기 꺼짐');
+  }
+  $('#testSwitch').addEventListener('click', toggleTest);
+  $('#testSwitch2').addEventListener('click', toggleTest);
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', function () { listDevices(); });
+  }
+
+  /* ══════════════════════════════════════════════════════
+     9. 애니메이션 루프 (입 / 바운스 / 미터)
+     ══════════════════════════════════════════════════════ */
+  let env = 0;                       // 0..1 열림 정도
+  let meterShown = 0;
+  let blinkUntil = 0;
+  let blinkTimer = 0;
+  let prevT = performance.now();
+  let meterAcc = 0;
+
+  function readLevel() {
+    if (!audio.running || !audio.analyser || !audio.buf) return 0;
+    audio.analyser.getFloatTimeDomainData(audio.buf);
+    let sum = 0;
+    const b = audio.buf;
+    for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
+    const rms = Math.sqrt(sum / b.length);
+    const db = 20 * Math.log10(rms + 1e-8);
+    return clamp((db + 58) / 46, 0, 1);   // -58dB ~ -12dB → 0~1
+  }
+
+  // 마이크 없이 확인하는 가짜 말소리 (3.6음절/초, 쉬는 구간 포함)
+  function testLevel(t) {
+    const s = t / 1000;
+    const talking = Math.sin(s * 0.72) > -0.35;
+    if (!talking) return 0.03;
+    const syl = Math.abs(Math.sin(s * Math.PI * 2 * 3.6));
+    const wob = 0.78 + 0.22 * Math.sin(s * 23.1 + Math.sin(s * 5.3));
+    return Math.min(1, 0.05 + 0.95 * Math.pow(syl, 1.3) * wob);
+  }
+
+  function scheduleBlink() {
+    clearTimeout(blinkTimer);
+    blinkTimer = setTimeout(function () {
+      doBlink();
+      if (Math.random() < 0.2) setTimeout(doBlink, 190);
+      scheduleBlink();
+    }, 2400 + Math.random() * 5200);
+  }
+
+  function hasBlinkImage() {
+    return !!state.images.blink || !state.images.base;    // 프리셋이면 항상 있음
+  }
+  function hasTalkImage() {
+    return !!state.images.talk || !state.images.base;
+  }
+
+  function doBlink() {
+    if (!state.blink || state.mode !== 'exp' || !hasBlinkImage()) return;
+    blinkUntil = performance.now() + 115;
+  }
+
+  function frame(t) {
+    const dt = Math.min(0.06, Math.max(0.001, (t - prevT) / 1000));
+    prevT = t;
+
+    let level = 0;
+    if (audio.running) level = readLevel();
+    else if (testMode) level = testLevel(t);
+
+    const gate = gateValue();
+    let target = 0;
+    if (level > gate) {
+      target = Math.min(1, Math.pow((level - gate) / Math.max(0.05, 1 - gate), 0.85) * 1.25);
+    }
+    const k = target > env ? 34 : 8;
+    env += (target - env) * Math.min(1, dt * k);
+    if (env < 0.0015) env = 0;
+
+    const speaking = env > 0.12;
+
+    // 바운스
+    const sizeGain = window.innerHeight / 820;
+    const by = Math.pow(env, 0.8) * state.bounce * sizeGain;
+    bounce.style.transform = 'translateY(' + (-by).toFixed(2) + 'px) scale(' +
+      (1 + env * 0.02).toFixed(4) + ',' + (1 + env * 0.012).toFixed(4) + ')';
+
+    // 입
+    if (state.mode === 'simple') {
+      const sy = 0.06 + Math.pow(env, 0.75) * 0.94;
+      mouthSvg.style.transform = 'scale(' + (1 + 0.1 * env).toFixed(3) + ',' + sy.toFixed(3) + ')';
+      mouthSvg.style.opacity = (0.32 + 0.68 * Math.min(1, env * 4)).toFixed(3);
+    }
+
+    // 표정 전환
+    if (state.mode === 'exp') {
+      layerTalk.classList.toggle('on', speaking && hasTalkImage());
+      layerBlink.classList.toggle('on', t < blinkUntil && hasBlinkImage());
+    } else {
+      layerTalk.classList.remove('on');
+      layerBlink.classList.remove('on');
+    }
+
+    // 레벨 미터 (화면 갱신은 30fps 정도로)
+    if (level > meterShown) meterShown += (level - meterShown) * Math.min(1, dt * 45);
+    else meterShown = Math.max(level, meterShown - dt * 1.15);
+    meterAcc += dt;
+    if (meterAcc > 0.033) {
+      meterAcc = 0;
+      levelFill.style.width = (meterShown * 100).toFixed(1) + '%';
+      levelTxt.textContent = Math.round(meterShown * 100) + '%';
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ══════════════════════════════════════════════════════
+     10. 시작
+     ══════════════════════════════════════════════════════ */
+  function init() {
+    loadSaved();
+    applyAll();
+    if (state.mode === 'exp') scheduleBlink();
+    listDevices();
+    updateStatus();
+    requestAnimationFrame(frame);
+
+    window.addEventListener('resize', layoutAvatar);
+    window.addEventListener('orientationchange', layoutAvatar);
+
+    // 사진을 창 전체에 끌어다 놓으면 기본 사진으로
+    ['dragover', 'drop'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) {
+        if (e.target && e.target.closest && e.target.closest('.slot')) return;
+        e.preventDefault();
+        if (ev === 'drop' && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleFile(e.dataTransfer.files[0], 'base');
+        }
+      });
+    });
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
